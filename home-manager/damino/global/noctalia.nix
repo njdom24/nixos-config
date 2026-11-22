@@ -12,6 +12,7 @@
 	    end = [ "tray" "notifications" "wlr-hdr-cal" "network" "bluetooth" "volume" "battery" "session" "launcher" ];
 	    font_family = "Noto Sans";
 	    font_weight = 700;
+	    layer = "auto";
 	    margin_edge = 0.0;
 	    margin_ends = 0.0;
 	    padding = 8;
