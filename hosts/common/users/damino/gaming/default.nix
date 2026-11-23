@@ -89,11 +89,11 @@
  	    # -20: https://github.com/CachyOS/ananicy-rules/blob/master/00-default/games/gamescope.rules
         {
           name = "gamescope";
-          type = "LowLatency_RR";
+          type = "LowLatency_RT";
         }
         {
           name = "gamescope-wl";
-          type = "LowLatency_RR";
+          type = "LowLatency_RT";
         }
         {
           name = "sunshine";
