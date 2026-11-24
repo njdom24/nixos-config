@@ -214,18 +214,21 @@
 	      profile-cond = "(p[\"video-params/primaries\"] == \"bt.2020\") and (p[\"video-params/gamma\"] == \"pq\")";
 	      vo = "gpu-next";
 	      target-colorspace-hint = "yes";
-	      #tone-mapping = "spline";
-	      #target-trc =gamma2.2
+	      tone-mapping = "spline";
+	      #target-trc = gamma2.2
 	      gamut-mapping-mode = "auto";
 	      #hdr-compute-peak = "yes";
+        hdr-reference-white = 203;
 	    };
 	    DoVi = {
 	      profile-cond ="(p[\"video-params/colormatrix\"] == \"dolbyvision\")";
 	      vo = "gpu-next";
 	      target-colorspace-hint = "yes";
+        tone-mapping = "spline";
 	      target-trc = "pq";
 	      target-prim = "bt.2020";
 	      target-peak = 1300;
+        hdr-reference-white = 203;
 	    };
 	  };
 	  scripts = [
