@@ -372,18 +372,18 @@ let
     set -eo pipefail
     TEST="$2"
     
-    # Early exit if explicitly disabled
-    if [[ "$ENABLE_LSFG" = "0" || "$LSFG_LEGACY" = "0" ]]; then
-      exec "$@"
-    fi
-    
     if [ $# -lt 2 ]; then
       echo "Usage: $(basename "$0") <min_refresh_rate> <command> [args...]" >&2
       exit 1
     fi
-    
+
     min="$1"
     shift
+
+    # Early exit if explicitly disabled
+    if [[ "$DISABLE_LSFGVK" = "1" || "$LSFGVK_ENV" = "0" ]]; then
+      exec "$@"
+    fi
 
     if mode="$(${get_display_mode})"; then
       read width height refresh <<< "$mode"
@@ -394,28 +394,28 @@ let
     refresh=$(echo $refresh | ${pkgs.num-utils}/bin/round)
     
     if [ "$refresh" -ge "$min" ]; then
-      export LSFG_LEGACY=1
-      export LSFG_MULTIPLIER=2
+      export LSFGVK_ENV=1
+      export LSFGVK_MULTIPLIER="''${LSFGVK_MULTIPLIER:-2}"
 
       flow_scale=$(echo "scale=2; 1080 / $height" | ${pkgs.bc}/bin/bc)
-      export LSFG_FLOW_SCALE=$(echo "$flow_scale" | ${pkgs.gnused}/bin/sed -E 's/^(-?)\./\10./')
-      echo "Using LSFG flow scale: $LSFG_FLOW_SCALE"
+      export LSFGVK_FLOW_SCALE=$(echo "$flow_scale" | ${pkgs.gnused}/bin/sed -E 's/^(-?)\./\10./')
+      echo "Using LSFG flow scale: $LSFGVK_FLOW_SCALE"
 
       # Default to performance mode
-      export LSFG_PERFORMANCE_MODE="''${LSFG_PERFORMANCE_MODE:-1}"
+      export LSFGVK_PERFORMANCE_MODE="''${LSFGVK_PERFORMANCE_MODE:-1}"
       # "''$()
 
       # FPS limiter multipliers disabled -- Current releases seem to be applied after limiters now
 
       # --- MANGOHUD_FPS_LIMIT ---
-      if [[ -n "$MANGOHUD_FPS_LIMIT" && false ]]; then
-        new_limit=$((MANGOHUD_FPS_LIMIT * 2))
+      if false && [[ -n "$MANGOHUD_FPS_LIMIT" ]]; then
+        new_limit=$((MANGOHUD_FPS_LIMIT * LSFGVK_MULTIPLIER))
         export MANGOHUD_FPS_LIMIT="$new_limit"
         echo "New MANGOHUD_FPS_LIMIT: $MANGOHUD_FPS_LIMIT"
       fi
 
       # --- MANGOHUD_CONFIG ---
-      if [[ -n "$MANGOHUD_CONFIG" && false ]]; then
+      if false && [[ -n "$MANGOHUD_CONFIG" ]]; then
         if [[ "$MANGOHUD_CONFIG" =~ fps_limit=([0-9]+) ]]; then
           last_fps_limit=""
           IFS=',' read -ra cfg_parts <<< "$MANGOHUD_CONFIG"
@@ -425,7 +425,7 @@ let
             fi
           done
 
-          new_limit=$((last_fps_limit * 2))
+          new_limit=$((last_fps_limit * LSFGVK_MULTIPLIER))
     
           # Remove existing fps_limit, normalize commas
           cleaned=$(echo "$MANGOHUD_CONFIG" | ${pkgs.gnused}/bin/sed -E 's/(^|,)fps_limit=[0-9]+//g' | ${pkgs.gnused}/bin/sed -E 's/^,+|,+$//g' | ${pkgs.gnused}/bin/sed -E 's/,+/,/g')

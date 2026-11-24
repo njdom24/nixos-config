@@ -386,26 +386,29 @@
 
   home.file = {
     ".config/lsfg-vk/conf.toml".text = ''
-      version = 1
-      # [global]
-      # override the location of Lossless Scaling
-      # dll = "/games/Lossless Scaling/Lossless.dll"
+      version = 2
 
-      # [[game]] # example entry
-      # exe = "Game.exe"
+      [global]
+      # override the location of Lossless Scaling
+      # dll = "~/.local/share/Steam/steamapps/common/Lossless Scaling/lsfg-vk.dll"
+      allow_fp16 = true
+      log_level = "info"
+
       #
+      # [[profile]] # example entry
+      # name = "Game"
+      # active_in = ["Game.exe"]
       # multiplier = 3
       # flow_scale = 0.7
       # performance_mode = true
-      # hdr_mode = false
-      #
-      # experimental_present_mode = "fifo"
+      # pacing_mode = "vsync"
+      # override_present_mode = true # force fifo
+      # preserve_swapchain_image_count = false
 
-      #[[game]] # default vkcube entry
-      #exe = "vkcube"
-
-      #multiplier = 4
-      #performance_mode = true
+      # Dummy profile to satisfy the "at least one profile" requirement.
+      # Only used via LSFGVK_PROFILE="dummy".
+      [[profile]]
+      name = "dummy"
     '';
   };
 
