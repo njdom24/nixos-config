@@ -54,12 +54,6 @@
       gamescope-cursor-fix = pkgs.writeShellScript "gamescope-cursor-fix.sh" ''
         SOCK="$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket2.sock"
 
-        declare -A gamescopes
-        direct_scanout=$(
-          ${pkgs.hyprland}/bin/hyprctl getoption render:direct_scanout -j \
-          | ${pkgs.jq}/bin/jq -r '.int'
-        )
-
         ${pkgs.socat}/bin/socat -U - UNIX-CONNECT:"$SOCK" | while read -r line; do
           case "$line" in
 
@@ -67,13 +61,6 @@
               IFS=',' read -r addr workspace class title <<< "''${line#openwindow>>}"
 
               if [[ "$class" == "gamescope" || "$class" == "gamescope-wrapped" ]]; then
-                gamescopes["$addr"]=1
-
-                # Disable DS when Gamescope is active (work around flicker bug)
-                if [[ ''${#gamescopes[@]} -eq 1 ]]; then
-                  hyprctl eval "hl.config({ render = { direct_scanout = 0 } })"
-                fi
-
                 # Unfocus, refocus to fix stuck cursor
                 sleep 0.1
 
@@ -88,19 +75,6 @@
 
                 if [[ "$pre_fullscreen" -gt 0 && "$post_fullscreen" -eq 0 ]]; then
                   hyprctl eval "hl.dispatch(hl.dsp.window.fullscreen())"
-                fi
-              fi
-              ;;
-
-            closewindow*)
-              addr="''${line#closewindow>>}"
-
-              if [[ -n "''${gamescopes[$addr]}" ]]; then
-                unset gamescopes["$addr"]
-
-                # Re-enable DS when all Gamescope instances are closed
-                if [[ ''${#gamescopes[@]} -eq 0 ]]; then
-                  hyprctl eval "hl.config({ render = { direct_scanout = $direct_scanout } })"
                 fi
               fi
               ;;
@@ -317,8 +291,8 @@
           cursor = {
               inactive_timeout    = 10,
               min_refresh_rate    = 48,
-              no_break_fs_vrr     = 2,
-              no_hardware_cursors = 1,
+              no_break_fs_vrr     = 1,
+              no_hardware_cursors = 0,
               no_warps            = false,
           },
       
