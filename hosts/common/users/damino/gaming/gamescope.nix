@@ -444,7 +444,8 @@ let
       echo "Refresh rate $refresh below minimum. Not enabling LSFG"
     fi
 
-    exec ${novrr}/bin/novrr "$@"
+    exec "$@"
+    #exec ${novrr}/bin/novrr "$@"
   '';
 
   # Gamescope helper to auto-fill mode, HDR, update settings
