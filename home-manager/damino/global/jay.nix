@@ -341,6 +341,7 @@
         workspace-display-order = "sorted"
         fallback-output-mode = "cursor"
         split-reuses-container = true
+        flatten-container = "on-remove"
         cursor-size = 25
         show-bar = false
         show-titles = false
