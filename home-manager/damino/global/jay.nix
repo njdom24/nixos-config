@@ -515,6 +515,7 @@
         match.is-touchpad = true
         tap-enabled = true
         natural-scroll = true
+        disable-while-typing = true
 
         [shortcuts]
         "alt-shift-r"            = { type = "reload-config-toml" }
