@@ -457,6 +457,7 @@ in
               fi
   	        '';
             swayCfg = pkgs.writeText "sway.conf" ''
+              xwayland disable
               output "*" {
                 bg #000000 solid_color
               }
