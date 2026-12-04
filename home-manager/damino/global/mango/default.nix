@@ -142,6 +142,10 @@ in {
           window_rule=is_fullscreen:1,app_id:^(steam_app_\d+)$
 
           window_rule=app_id:gsr-ui,is_floating:1,is_fullscreen:1
+
+          # Invisible focus holder that mango-screenshot.sh opens so pointer-locked
+          # windows (gamescope --force-grab-cursor) release the cursor for slurp.
+          window_rule=app_id:^mango-screenshot-helper$,is_floating:1,is_overlay:1,width:2,height:2,no_size_hint:1,no_border:1,no_animation:1,no_fade_in:1,no_fade_out:1,focused_opacity:0.001,unfocused_opacity:0.001
           
           # Window effect
           #blur=0

@@ -8,7 +8,33 @@ tmpfile="$SCREENSHOT_DIR/$timestamp.png"
 
 # Store to clean up headless outputs on exit
 HEADLESS_OUTPUTS=()
-trap clear_headless_mode EXIT
+HELPER_PID=""
+trap 'stop_unlock_helper; clear_headless_mode' EXIT
+
+# Clients holding a pointer lock (e.g. gamescope --force-grab-cursor) keep
+# slurp from ever receiving the pointer: mango re-locks it for the monitor's
+# selected window whenever the pointer moves. Briefly focus an invisible
+# floating window (see the mango-screenshot-helper window rule) so the locked
+# client is no longer the selected window while selecting.
+HELPER_APP_ID="mango-screenshot-helper"
+
+start_unlock_helper() {
+  foot --app-id="$HELPER_APP_ID" -- sleep infinity >/dev/null 2>&1 &
+  HELPER_PID=$!
+
+  for _ in {1..50}; do
+    [[ "$(mmsg get focusing-client | jq -r '.appid // empty')" == "$HELPER_APP_ID" ]] && return 0
+    sleep 0.02
+  done
+  echo "Unlock helper never took focus" >&2
+}
+
+stop_unlock_helper() {
+  [[ -n "$HELPER_PID" ]] || return 0
+  kill "$HELPER_PID" 2>/dev/null
+  wait "$HELPER_PID" 2>/dev/null
+  HELPER_PID=""
+}
 
 set_headless_mode() {
   local display="$1"
@@ -127,7 +153,9 @@ case "$mode" in
     grim -o "$HEADLESS" "$tmpfile"
     ;;
   select|selector)
+    start_unlock_helper
     REGION=$(slurp) || exit 1
+    stop_unlock_helper
     read XY WH <<<"$REGION"
     X=${XY%,*}      # before comma
     Y=${XY#*,}      # after comma
