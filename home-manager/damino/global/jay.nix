@@ -489,6 +489,7 @@
         border-color = "#00000000"
         #focused-border-color = "#${config.lib.stylix.colors.base05}"
         focused-border-color = "#${config.lib.stylix.colors.base04}"
+        highlight-color = "#${config.lib.stylix.colors.base04}7f"
         #focused-title-bg-color = "#00000000"
         unfocused-title-bg-color = "#00000000"
         show-window-icons = false
