@@ -271,7 +271,7 @@ in {
           #shadows_color= 0x${config.lib.stylix.colors.base00}ff
           root_color=0x${config.lib.stylix.colors.base00}ff
           border_color=0x${config.lib.stylix.colors.base01}ff
-          drop_color=0x${config.lib.stylix.colors.base0C}55
+          drop_color=0x${config.lib.stylix.colors.base04}7f
           split_color=0x${config.lib.stylix.colors.base05}ff
           focus_color=0x${config.lib.stylix.colors.base04}ff
           maximized_screen_color=0x${config.lib.stylix.colors.base0B}ff
