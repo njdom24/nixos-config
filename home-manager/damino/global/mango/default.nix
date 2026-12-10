@@ -201,7 +201,6 @@ in {
           
           # Dwindle Layout Setting
           dwindle_smart_split=0
-          dwindle_smart_resize=0
           dwindle_drop_simple_split=1
           dwindle_split_ratio=0.5
           dwindle_manual_split=1
@@ -233,7 +232,6 @@ in {
           cursor_size=25
           cursor_hide_timeout=10
           drag_tile_to_tile=1
-          drag_tile_small=1
           sync_obj_enable=1
           smart_gaps=1
           
