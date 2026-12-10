@@ -41,7 +41,8 @@ in {
       # no `src` override here — keep upstream 0.20 release source
       patches = existing ++ builtins.concatMap (addIfMissing existing) newPatches;
     });
-  in (import ./temp-fixes.nix final prev) // {
+
+    mods = {
     # example = prev.example.overrideAttrs (oldAttrs: rec {
     # ...
     # });
@@ -121,7 +122,9 @@ in {
       src = inputs.moonlight-qt-git;
       patches = [];
     });
-  };
+    };
+  # Temp fixes are layered on top, so their `prev` includes everything above.
+  in mods // import ./temp-fixes.nix final (prev // mods);
 
   # When applied, the unstable nixpkgs set (declared in the flake inputs) will
   # be accessible through 'pkgs.unstable'
