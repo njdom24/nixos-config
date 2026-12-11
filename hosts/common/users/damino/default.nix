@@ -56,7 +56,7 @@ in
       selectdefaultapplication
       mesa-demos
       vulkan-tools
-      nvtopPackages.full
+      nvtop
       rclone
       handbrake
       firefox
