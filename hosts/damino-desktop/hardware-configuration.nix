@@ -72,6 +72,12 @@ in
       options = [ "nosuid" "nodev" "nofail" "x-gvfs-show" ];
     };
 
+  fileSystems."/mnt/s970" =
+    { device = "/dev/disk/by-uuid/82fd36d8-1112-47d6-8b3c-8fb7ceae8e9a";
+      fsType = "btrfs";
+      options = [ "nosuid" "nodev" "nofail" "x-gvfs-show" ];
+    };
+
   swapDevices = [{
     device = "/var/lib/swapfile";
     size = 16*1024;
