@@ -397,12 +397,13 @@ let
       export LSFGVK_ENV=1
       export LSFGVK_MULTIPLIER="''${LSFGVK_MULTIPLIER:-2}"
 
-      flow_scale=$(echo "scale=2; 1080 / $height" | ${pkgs.bc}/bin/bc)
+      # Scale relative to 1440p
+      flow_scale=$(echo "scale=2; s = 1440 / $height; if (s > 1) s = 1; s" | ${pkgs.bc}/bin/bc)
       export LSFGVK_FLOW_SCALE=$(echo "$flow_scale" | ${pkgs.gnused}/bin/sed -E 's/^(-?)\./\10./')
       echo "Using LSFG flow scale: $LSFGVK_FLOW_SCALE"
 
-      # Default to performance mode
-      export LSFGVK_PERFORMANCE_MODE="''${LSFGVK_PERFORMANCE_MODE:-1}"
+      # Default to non-performance mode
+      export LSFGVK_PERFORMANCE_MODE="''${LSFGVK_PERFORMANCE_MODE:-0}"
       # "''$()
 
       # FPS limiter multipliers disabled -- Current releases seem to be applied after limiters now
