@@ -406,41 +406,63 @@ let
       export LSFGVK_PERFORMANCE_MODE="''${LSFGVK_PERFORMANCE_MODE:-0}"
       # "''$()
 
-      # FPS limiter multipliers disabled -- Current releases seem to be applied after limiters now
+      # FPS limits apply before LSFG multiplies frames, so cap them at refresh / multiplier
+      max_fps=$((refresh / LSFGVK_MULTIPLIER))
 
-      # --- MANGOHUD_FPS_LIMIT ---
-      if false && [[ -n "$MANGOHUD_FPS_LIMIT" ]]; then
-        new_limit=$((MANGOHUD_FPS_LIMIT * LSFGVK_MULTIPLIER))
-        export MANGOHUD_FPS_LIMIT="$new_limit"
-        echo "New MANGOHUD_FPS_LIMIT: $MANGOHUD_FPS_LIMIT"
-      fi
+      # MangoHud limits are disabled until lsfg-vk can apply frame generation after them
+      # # Clamp each entry of a MangoHud "+"-separated limit list (0 = unlimited, kept as-is)
+      # clamp_fps() {
+      #   local out="" v vals
+      #   IFS='+' read -ra vals <<< "$1"
+      #   for v in "''${vals[@]}"; do
+      #     if [[ "$v" =~ ^[0-9]+$ ]] && (( v > max_fps )); then v=$max_fps; fi
+      #     out+="''${out:++}$v"
+      #   done
+      #   echo "$out"
+      # }
 
-      # --- MANGOHUD_CONFIG ---
-      if false && [[ -n "$MANGOHUD_CONFIG" ]]; then
-        if [[ "$MANGOHUD_CONFIG" =~ fps_limit=([0-9]+) ]]; then
-          last_fps_limit=""
-          IFS=',' read -ra cfg_parts <<< "$MANGOHUD_CONFIG"
-          for part in "''${cfg_parts[@]}"; do
-            if [[ "$part" =~ ^fps_limit=([0-9]+)$ ]]; then
-              last_fps_limit="''${BASH_REMATCH[1]}"
-            fi
-          done
+      # # --- MANGOHUD_FPS_LIMIT ---
+      # if [[ -n "$MANGOHUD_FPS_LIMIT" ]]; then
+      #   new_limit=$(clamp_fps "$MANGOHUD_FPS_LIMIT")
+      #   if [[ "$new_limit" != "$MANGOHUD_FPS_LIMIT" ]]; then
+      #     export MANGOHUD_FPS_LIMIT="$new_limit"
+      #     echo "Clamped MANGOHUD_FPS_LIMIT: $MANGOHUD_FPS_LIMIT"
+      #   fi
+      # fi
 
-          new_limit=$((last_fps_limit * LSFGVK_MULTIPLIER))
-    
-          # Remove existing fps_limit, normalize commas
-          cleaned=$(echo "$MANGOHUD_CONFIG" | ${pkgs.gnused}/bin/sed -E 's/(^|,)fps_limit=[0-9]+//g' | ${pkgs.gnused}/bin/sed -E 's/^,+|,+$//g' | ${pkgs.gnused}/bin/sed -E 's/,+/,/g')
-          if [ -z "$cleaned" ]; then
-            export MANGOHUD_CONFIG="fps_limit=$new_limit"
-          else
-            export MANGOHUD_CONFIG="$cleaned,fps_limit=$new_limit"
-          fi
+      # # --- MANGOHUD_CONFIG ---
+      # if [[ "$MANGOHUD_CONFIG" =~ fps_limit= ]]; then
+      #   IFS=',' read -ra cfg_parts <<< "$MANGOHUD_CONFIG"
+      #   new_cfg=()
+      #   for part in "''${cfg_parts[@]}"; do
+      #     if [[ "$part" =~ ^fps_limit=(.*)$ ]]; then
+      #       part="fps_limit=$(clamp_fps "''${BASH_REMATCH[1]}")"
+      #     fi
+      #     new_cfg+=("$part")
+      #   done
+      #   new_config=$(IFS=','; echo "''${new_cfg[*]}")
+      #   if [[ "$new_config" != "$MANGOHUD_CONFIG" ]]; then
+      #     export MANGOHUD_CONFIG="$new_config"
+      #     echo "Clamped MANGOHUD_CONFIG: $MANGOHUD_CONFIG"
+      #   fi
+      # fi
 
-          echo "New MANGOHUD_CONFIG: $MANGOHUD_CONFIG"
-          #echo "LSFG_HDR: $LSFG_HDR"
-          #echo "LSFG_HDR: $LSFG_HDR_MODE" # Also renamed to this
+      # --- DXVK_CONFIG ---
+      # Cap DXVK's own limiter instead, keeping any lower existing limit and other options
+      dxvk_limit=$max_fps
+      dxvk_parts=()
+      IFS=';' read -ra cfg_parts <<< "$DXVK_CONFIG"
+      for part in "''${cfg_parts[@]}"; do
+        if [[ "$part" =~ ^[[:space:]]*dxgi\.maxFrameRate[[:space:]]*=[[:space:]]*([0-9]+)[[:space:]]*$ ]]; then
+          v=''${BASH_REMATCH[1]}
+          if (( v > 0 && v < dxvk_limit )); then dxvk_limit=$v; fi
+        elif [[ -n "''${part//[[:space:]]/}" ]]; then
+          dxvk_parts+=("$part")
         fi
-      fi
+      done
+      dxvk_parts+=("dxgi.maxFrameRate = $dxvk_limit")
+      export DXVK_CONFIG=$(IFS=';'; echo "''${dxvk_parts[*]}")
+      echo "Using DXVK_CONFIG: $DXVK_CONFIG"
     else
       echo "Refresh rate $refresh below minimum. Not enabling LSFG"
     fi
