@@ -9,6 +9,11 @@ let
 
     src = inputs.low-latency-layer-git;
 
+    patches = [
+      # https://github.com/Korthos-Software/low_latency_layer/pull/37
+      ../../../../patches/low-latency-layer-framegen-pacing.patch
+    ];
+
     nativeBuildInputs = with pkgs; [
       cmake
     ];
@@ -27,7 +32,7 @@ let
 
     meta = {
       description = "Vulkan layer for hardware-agnostic input latency reduction (Reflex / Anti-Lag)";
-      homepage = "https://github.com/Korthos-Software/low_latency_layer";
+      homepage = "https://github.com/oynqr/low_latency_layer";
       license = lib.licenses.mit;
       platforms = lib.platforms.linux;
     };
@@ -60,8 +65,8 @@ in
   home = {
     packages = [ low-latency-layer ];
     sessionVariables = {
-       VK_ADD_IMPLICIT_LAYER_PATH = "${low-latency-layer}/share/vulkan/implicit_layer.d";
        #LOW_LATENCY_LAYER_REFLEX = "1";
+       #LOW_LATENCY_LAYER_FRAMEGEN_PACING = "1"; # Reflex only; paces simulation against frame generation
        # PROTON_FORCE_NVAPI = "1"; # Needed for Reflex 2 on non-NVIDIA hardware, but breaks OptiScaler's FakeNVAPI (Needed for FG)
        # LOW_LATENCY_SPOOF_NVIDIA = "1";
        #DISABLE_LOW_LATENCY_LAYER = "1";

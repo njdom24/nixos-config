@@ -1,0 +1,608 @@
+From fe4f554d67961955fcd34e083318fb2d678cbe2b Mon Sep 17 00:00:00 2001
+From: itchyfeetleech <169226071+itchyfeetleech@users.noreply.github.com>
+Date: Sat, 24 Oct 2026 13:15:29 +1300
+Subject: [PATCH] Add optional pacing against frame generation
+ (LOW_LATENCY_LAYER_FRAMEGEN_PACING)
+
+---
+ README.md                                     |   1 +
+ src/framegen_pacer.cc                         | 196 ++++++++++++++++++
+ src/framegen_pacer.hh                         |  92 ++++++++
+ src/layer.cc                                  |   9 +-
+ src/layer_context.cc                          |   3 +-
+ src/layer_context.hh                          |   5 +
+ .../low_latency2/device_strategy.cc           |   3 +-
+ .../low_latency2/device_strategy.hh           |   4 +
+ src/strategies/low_latency2/queue_strategy.cc |  21 ++
+ src/strategies/low_latency2/queue_strategy.hh |   5 +
+ .../low_latency2/swapchain_monitor.cc         |  12 +-
+ .../low_latency2/swapchain_monitor.hh         |   6 +-
+ src/timestamp_pool.cc                         |  10 +
+ src/timestamp_pool.hh                         |   3 +
+ 14 files changed, 364 insertions(+), 6 deletions(-)
+ create mode 100644 src/framegen_pacer.cc
+ create mode 100644 src/framegen_pacer.hh
+
+diff --git a/README.md b/README.md
+index 355f5e2..7ad0b54 100644
+--- a/README.md
++++ b/README.md
+@@ -46,6 +46,7 @@ By default, the layer exposes the `VK_AMD_anti_lag` device extension. Provided t
+ | `LOW_LATENCY_LAYER_REFLEX` | Set to `1` to expose `VK_NV_low_latency2` instead of `VK_AMD_anti_lag`. This tells the layer to provide Reflex support instead of Anti-Lag 2, which is provided by default. |
+ | `LOW_LATENCY_LAYER_FORCE_DECOUPLED` | Set to `1` to force mitigation of a decoupled simulation and render queue. This is disabled by default - only enabled for Marvel Rivals. Refer to `delay_controller.hh` for more details. Do not use outside of debugging - this will hurt latency in most applications. |
+ | `LOW_LATENCY_LAYER_SPOOF_NVIDIA` | Set to `1` to report the device as an NVIDIA GPU to the application, regardless of actual hardware. Not recommended - prefer `DXVK_CONFIG="dxgi.hideAmdGpu = True"`, as this option is known to break Proton's FSR4 upgrade path. |
++| `LOW_LATENCY_LAYER_FRAMEGEN_PACING` | Set to `1` to pace the simulation against frame generation (Reflex only). With frame generation the normal sleep returns immediately and the game runs several frames deep; this holds the simulation start to the GPU frame period. See `framegen_pacer.hh`. |
+ | `DISABLE_LOW_LATENCY_LAYER` | Expose to disable the layer. This takes precedence over the `LOW_LATENCY_LAYER` enable environment variable. |
+ 
+ When providing Reflex support for Proton-based applications, try `LOW_LATENCY_LAYER_REFLEX=1` on its own first. If the Reflex option does not appear in-game, add `DXVK_CONFIG="dxgi.hideAmdGpu = True"`. If this does not expose Reflex you can try `PROTON_FORCE_NVAPI=1` and/or `LOW_LATENCY_LAYER_SPOOF_NVIDIA=1` - however both are known to break Proton's FSR4 upgrade path (`PROTON_FSR4_UPGRADE` / `PROTON_FSR4_RDNA3_UPGRADE`).
+diff --git a/src/framegen_pacer.cc b/src/framegen_pacer.cc
+new file mode 100644
+index 0000000..b6921c4
+--- /dev/null
++++ b/src/framegen_pacer.cc
+@@ -0,0 +1,196 @@
++#include "framegen_pacer.hh"
++
++#include <algorithm>
++#include <thread>
++#include <vector>
++
++namespace low_latency {
++
++namespace {
++
++// The finished simulation may wait this long for the render thread.
++constexpr auto SIMULATION_SLACK_TARGET = std::chrono::microseconds{500};
++// Time the render thread may spend blocked in the frame generation's Present.
++constexpr auto PRESENT_TARGET = std::chrono::microseconds{2000};
++// Kept free so the simulation never becomes the bottleneck.
++constexpr auto PERIOD_MARGIN = std::chrono::microseconds{300};
++// Above this, the render thread waited for the simulation: back off.
++constexpr auto RENDER_WAIT_LIMIT = std::chrono::microseconds{300};
++constexpr auto GAIN = 0.25;
++constexpr auto TRACKED_FRAMES = std::size_t{16};
++
++void ewma(DeviceClock::duration& avg, const DeviceClock::duration& sample) {
++    avg = avg.count() ? DeviceClock::duration{static_cast<DeviceClock::rep>(
++                            0.9 * static_cast<double>(avg.count()) +
++                            0.1 * static_cast<double>(sample.count()))}
++                      : sample;
++}
++
++template <typename M> void trim(M& map) {
++    while (std::size(map) > TRACKED_FRAMES) {
++        map.erase(std::begin(map));
++    }
++}
++
++} // namespace
++
++FramegenPacer::FramegenPacer() {}
++
++FramegenPacer::~FramegenPacer() {}
++
++void FramegenPacer::notify_marker(const std::uint64_t frame,
++                                  const VkLatencyMarkerNV marker) {
++
++    const auto now = DeviceClock::now();
++    const auto lock = std::scoped_lock{this->mutex};
++    auto& m = this->frame_marks[frame];
++    const auto set = [&](auto& t) {
++        if (!t.has_value()) {
++            t = now;
++        }
++    };
++    switch (marker) {
++    case VK_LATENCY_MARKER_SIMULATION_START_NV:
++        set(m.simulation_start);
++        break;
++    case VK_LATENCY_MARKER_SIMULATION_END_NV:
++        set(m.simulation_end);
++        break;
++    case VK_LATENCY_MARKER_RENDERSUBMIT_START_NV:
++        set(m.rendersubmit_start);
++        break;
++    case VK_LATENCY_MARKER_PRESENT_START_NV:
++        set(m.present_start);
++        break;
++    case VK_LATENCY_MARKER_PRESENT_END_NV:
++        set(m.present_end);
++        break;
++    default:
++        break;
++    }
++    trim(this->frame_marks);
++}
++
++void FramegenPacer::notify_out_of_band_submit(
++    const std::uint64_t frame,
++    const std::shared_ptr<TimestampPool::Handle>& handle) {
++
++    const auto lock = std::scoped_lock{this->mutex};
++    // Submissions arrive in order: the last one wins.
++    this->out_of_band_last[frame] = handle;
++    trim(this->out_of_band_last);
++}
++
++void FramegenPacer::hold(const DeviceClock::time_point& sleep_called) {
++    using namespace std::chrono;
++
++    // a: finished simulation waiting for the render thread, b: render thread
++    // waiting for the simulation, c: render thread blocked in Present.
++    auto a = std::optional<DeviceClock::duration>{};
++    auto b = std::optional<DeviceClock::duration>{};
++    auto c = std::optional<DeviceClock::duration>{};
++    auto pending = std::vector<
++        std::pair<std::uint64_t, std::shared_ptr<TimestampPool::Handle>>>{};
++    {
++        const auto lock = std::scoped_lock{this->mutex};
++
++        // The newest frame with SIMULATION_END and RENDERSUBMIT_START whose
++        // predecessor has PRESENT_END.
++        for (auto it = std::rbegin(this->frame_marks);
++             it != std::rend(this->frame_marks); ++it) {
++
++            const auto& [frame, m] = *it;
++            if (frame <= this->last_used_frame || !m.simulation_end ||
++                !m.rendersubmit_start) {
++                continue;
++            }
++            const auto prev = this->frame_marks.find(frame - 1);
++            if (prev == std::end(this->frame_marks) ||
++                !prev->second.present_end) {
++                continue;
++            }
++            const auto& p = prev->second;
++            a = *m.rendersubmit_start - *m.simulation_end;
++            b = *m.rendersubmit_start - *p.present_end;
++            if (p.present_start && *p.present_end > *p.present_start) {
++                c = *p.present_end - *p.present_start;
++            }
++            if (p.simulation_start && m.simulation_start) {
++                const auto period = *m.simulation_start - *p.simulation_start;
++                if (period > 0ns && period < 100ms) {
++                    ewma(this->simulation_period, period);
++                }
++            }
++            if (m.simulation_start && *m.simulation_end > *m.simulation_start) {
++                ewma(this->simulation_time,
++                     *m.simulation_end - *m.simulation_start);
++            }
++            this->last_used_frame = frame;
++            break;
++        }
++
++        for (const auto& [frame, handle] : this->out_of_band_last) {
++            if (!this->out_of_band_end.contains(frame)) {
++                pending.emplace_back(frame, handle);
++            }
++        }
++    }
++
++    // GPU frame period from the completion of consecutive frames' out-of-band
++    // work (non-blocking).
++    for (const auto& [frame, handle] : pending) {
++        const auto end = handle->try_end();
++        if (!end) {
++            continue;
++        }
++        const auto lock = std::scoped_lock{this->mutex};
++        this->out_of_band_end[frame] = *end;
++        const auto prev = this->out_of_band_end.find(frame - 1);
++        if (prev != std::end(this->out_of_band_end)) {
++            const auto period = *end - prev->second;
++            if (period > 1ms && period < 100ms) {
++                ewma(this->gpu_period, period);
++            }
++        }
++        trim(this->out_of_band_end);
++    }
++
++    const auto to_ns = [](const DeviceClock::duration& d) {
++        return static_cast<double>(duration_cast<nanoseconds>(d).count());
++    };
++    const auto locked =
++        this->gpu_period.count() && this->simulation_time.count();
++    if (a.has_value()) {
++        if (locked && c.has_value()) {
++            // Period-locked simulation start, trimmed by the Present slack.
++            const auto cap = std::max(
++                0.0, to_ns(this->gpu_period - this->simulation_time -
++                           PERIOD_MARGIN));
++            this->delay_ns = std::clamp(
++                cap + 0.5 * to_ns(*c - PRESENT_TARGET), 0.0, cap);
++        } else if (!locked) {
++            if (*b > RENDER_WAIT_LIMIT) {
++                this->delay_ns -= 0.5 * to_ns(*b);
++            } else {
++                this->delay_ns += GAIN * to_ns(*a - SIMULATION_SLACK_TARGET);
++            }
++            this->delay_ns = std::clamp(
++                this->delay_ns, 0.0, 0.9 * to_ns(this->simulation_period));
++        }
++    }
++
++    const auto release =
++        std::max(DeviceClock::now(),
++                 sleep_called + nanoseconds{static_cast<std::int64_t>(
++                                    this->delay_ns)});
++    while (DeviceClock::now() < release) {
++        const auto left = release - DeviceClock::now();
++        if (left > 300us) {
++            std::this_thread::sleep_for(left - 200us);
++        } else {
++            std::this_thread::yield();
++        }
++    }
++}
++
++} // namespace low_latency
+diff --git a/src/framegen_pacer.hh b/src/framegen_pacer.hh
+new file mode 100644
+index 0000000..30c7611
+--- /dev/null
++++ b/src/framegen_pacer.hh
+@@ -0,0 +1,92 @@
++#ifndef FRAMEGEN_PACER_HH_
++#define FRAMEGEN_PACER_HH_
++
++#include "device_clock.hh"
++#include "timestamp_pool.hh"
++
++#include <vulkan/vulkan.h>
++
++#include <cstdint>
++#include <map>
++#include <memory>
++#include <mutex>
++#include <optional>
++
++namespace low_latency {
++
++// With frame generation (DLSS-G, or anything else that submits on an
++// out-of-band queue), waiting for the GPU work of the last present does not
++// hold the simulation back: the generated frames are presented after the real
++// frame's work, so by the time the application sleeps, that work has always
++// finished and the sleep returns immediately. The game then runs about three
++// frames deep. Measured in The Witcher 3 with DLSS-G 4x on an RX 9070: the
++// finished simulation waits ~12ms for the render thread, which then waits
++// ~10ms inside the frame generation's Present.
++//
++// This pacer adds a hold after the normal sleep (opt-in,
++// LOW_LATENCY_LAYER_FRAMEGEN_PACING=1):
++//
++//  - With out-of-band submissions, the simulation start is locked to the GPU
++//    frame period T (from the completion times of consecutive frames'
++//    out-of-band work): delay = T - s - margin + (c - target) / 2, capped at
++//    T - s - margin, where s is the simulation time and c the time the render
++//    thread spent blocked in Present. The cap means the simulation loop can
++//    never run slower than the GPU. Same scene, simulation start to first
++//    refresh showing the frame: 4x 41.4ms -> 26.1ms, 2x 32.3ms -> 22.1ms, no
++//    throughput change.
++//
++//  - Without them (frame generation off, or one that does not use an
++//    out-of-band queue) it trims the time the finished simulation waits for the
++//    render thread: a = RENDERSUBMIT_START - SIMULATION_END, and backs off as
++//    soon as the render thread had to wait for the simulation (b =
++//    RENDERSUBMIT_START - previous PRESENT_END).
++class FramegenPacer final {
++  private:
++    struct marks final {
++        std::optional<DeviceClock::time_point> simulation_start{};
++        std::optional<DeviceClock::time_point> simulation_end{};
++        std::optional<DeviceClock::time_point> rendersubmit_start{};
++        std::optional<DeviceClock::time_point> present_start{};
++        std::optional<DeviceClock::time_point> present_end{};
++    };
++
++    std::mutex mutex{};
++    std::map<std::uint64_t, marks> frame_marks{};
++    std::uint64_t last_used_frame{};
++
++    // The last out-of-band submission of each frame, and when it completed.
++    std::map<std::uint64_t, std::shared_ptr<TimestampPool::Handle>>
++        out_of_band_last{};
++    std::map<std::uint64_t, DeviceClock::time_point> out_of_band_end{};
++
++    // EWMAs.
++    DeviceClock::duration simulation_period{};
++    DeviceClock::duration gpu_period{};
++    DeviceClock::duration simulation_time{};
++
++    double delay_ns{};
++
++  public:
++    FramegenPacer();
++    FramegenPacer(const FramegenPacer&) = delete;
++    FramegenPacer(FramegenPacer&&) = delete;
++    FramegenPacer& operator=(const FramegenPacer&) = delete;
++    FramegenPacer& operator=(FramegenPacer&&) = delete;
++    ~FramegenPacer();
++
++  public:
++    void notify_marker(const std::uint64_t frame,
++                       const VkLatencyMarkerNV marker);
++
++    void notify_out_of_band_submit(
++        const std::uint64_t frame,
++        const std::shared_ptr<TimestampPool::Handle>& handle);
++
++    // Called by the swapchain monitor after the normal sleep; sleep_called is
++    // when the application called vkLatencySleepNV.
++    void hold(const DeviceClock::time_point& sleep_called);
++};
++
++} // namespace low_latency
++
++#endif
+diff --git a/src/layer.cc b/src/layer.cc
+index d8ec0cf..5aa8ca8 100644
+--- a/src/layer.cc
++++ b/src/layer.cc
+@@ -903,11 +903,18 @@ SetLatencySleepModeNV(VkDevice device, VkSwapchainKHR swapchain,
+ static VKAPI_ATTR void VKAPI_CALL
+ SetLatencyMarkerNV(VkDevice device, VkSwapchainKHR swapchain,
+                    const VkSetLatencyMarkerInfoNV* info) noexcept {
++    const auto context = layer_context.get_context(device);
+     if (!layer_context.should_expose_reflex) {
+-        const auto context = layer_context.get_context(device);
+         context->vtable.SetLatencyMarkerNV(device, swapchain, info);
+         return;
+     }
++
++    if (info && layer_context.should_pace_framegen) {
++        const auto strategy =
++            dynamic_cast<LowLatency2DeviceStrategy*>(context->strategy.get());
++        assert(strategy);
++        strategy->framegen_pacer.notify_marker(info->presentID, info->marker);
++    }
+ }
+ 
+ static VKAPI_ATTR void VKAPI_CALL
+diff --git a/src/layer_context.cc b/src/layer_context.cc
+index f81bcb9..7fc81dc 100644
+--- a/src/layer_context.cc
++++ b/src/layer_context.cc
+@@ -13,7 +13,8 @@ static bool parse_bool_env(const auto& name) {
+ LayerContext::LayerContext()
+     : should_expose_reflex(parse_bool_env(REFLEX_ENV)),
+       should_spoof_nvidia(parse_bool_env(SPOOF_NVIDIA_ENV)),
+-      should_force_decoupled(parse_bool_env(FORCE_DECOUPLED_ENV)) {}
++      should_force_decoupled(parse_bool_env(FORCE_DECOUPLED_ENV)),
++      should_pace_framegen(parse_bool_env(FRAMEGEN_PACING_ENV)) {}
+ 
+ LayerContext::~LayerContext() {}
+ 
+diff --git a/src/layer_context.hh b/src/layer_context.hh
+index 7e6503a..3197721 100644
+--- a/src/layer_context.hh
++++ b/src/layer_context.hh
+@@ -61,6 +61,10 @@ class LayerContext final : public Context {
+     static constexpr auto FORCE_DECOUPLED_ENV =
+         "LOW_LATENCY_LAYER_FORCE_DECOUPLED";
+ 
++    // Pace the simulation against frame generation (framegen_pacer.hh).
++    static constexpr auto FRAMEGEN_PACING_ENV =
++        "LOW_LATENCY_LAYER_FRAMEGEN_PACING";
++
+   public:
+     // Constants for spoofing.
+     static constexpr auto NVIDIA_VENDOR_ID = 0x10DE;
+@@ -71,6 +75,7 @@ class LayerContext final : public Context {
+     const bool should_expose_reflex{};
+     const bool should_spoof_nvidia{};
+     const bool should_force_decoupled{};
++    const bool should_pace_framegen{};
+ 
+     std::shared_mutex mutex{};
+     std::unordered_map<void*, std::shared_ptr<Context>> contexts{};
+diff --git a/src/strategies/low_latency2/device_strategy.cc b/src/strategies/low_latency2/device_strategy.cc
+index 2fdccbb..0366e5b 100644
+--- a/src/strategies/low_latency2/device_strategy.cc
++++ b/src/strategies/low_latency2/device_strategy.cc
+@@ -32,7 +32,8 @@ void LowLatency2DeviceStrategy::notify_create_swapchain(
+     }
+ 
+     const auto lock = std::scoped_lock{this->mutex};
+-    const auto iter = this->swapchain_monitors.emplace(swapchain, this->device);
++    const auto iter = this->swapchain_monitors.try_emplace(
++        swapchain, this->device, this->framegen_pacer);
+     iter.first->second.update_params(was_low_latency_requested,
+                                      std::chrono::microseconds{0});
+ }
+diff --git a/src/strategies/low_latency2/device_strategy.hh b/src/strategies/low_latency2/device_strategy.hh
+index dc23bb0..3e582d1 100644
+--- a/src/strategies/low_latency2/device_strategy.hh
++++ b/src/strategies/low_latency2/device_strategy.hh
+@@ -1,6 +1,7 @@
+ #ifndef STRATEGIES_LOW_LATENCY2_DEVICE_STRATEGY_HH_
+ #define STRATEGIES_LOW_LATENCY2_DEVICE_STRATEGY_HH_
+ 
++#include "framegen_pacer.hh"
+ #include "strategies/device_strategy.hh"
+ #include "swapchain_monitor.hh"
+ 
+@@ -17,6 +18,9 @@ class LowLatency2DeviceStrategy final : public DeviceStrategy {
+     std::shared_mutex mutex{};
+     std::unordered_map<VkSwapchainKHR, SwapchainMonitor> swapchain_monitors{};
+ 
++  public:
++    FramegenPacer framegen_pacer{};
++
+   public:
+     explicit LowLatency2DeviceStrategy(DeviceContext& device);
+     virtual ~LowLatency2DeviceStrategy();
+diff --git a/src/strategies/low_latency2/queue_strategy.cc b/src/strategies/low_latency2/queue_strategy.cc
+index 3f8adcf..53eedcf 100644
+--- a/src/strategies/low_latency2/queue_strategy.cc
++++ b/src/strategies/low_latency2/queue_strategy.cc
+@@ -1,6 +1,8 @@
+ #include "queue_strategy.hh"
+ #include "device_context.hh"
+ #include "device_strategy.hh"
++#include "instance_context.hh"
++#include "layer_context.hh"
+ #include "queue_context.hh"
+ 
+ #include <vulkan/utility/vk_struct_helper.hpp>
+@@ -26,6 +28,11 @@ static void notify_submit_impl(LowLatency2QueueStrategy& strategy,
+         return lspi ? lspi->presentID : 0;
+     }();
+ 
++    if (handle && present_id &&
++        strategy.is_out_of_band.load(std::memory_order_relaxed)) {
++        strategy.notify_out_of_band_submit(present_id, handle);
++    }
++
+     const auto lock = std::scoped_lock{strategy.mutex};
+     const auto [iter, inserted] =
+         strategy.submission_spans.try_emplace(present_id);
+@@ -83,6 +90,20 @@ void LowLatency2QueueStrategy::notify_present(const VkPresentInfoKHR& present) {
+     }
+ }
+ 
++void LowLatency2QueueStrategy::notify_out_of_band_submit(
++    const std::uint64_t present_id,
++    const std::shared_ptr<TimestampPool::Handle>& handle) {
++
++    if (!this->queue.device.instance.layer.should_pace_framegen) {
++        return;
++    }
++    const auto device_strategy = dynamic_cast<LowLatency2DeviceStrategy*>(
++        this->queue.device.strategy.get());
++    assert(device_strategy);
++    device_strategy->framegen_pacer.notify_out_of_band_submit(present_id,
++                                                              handle);
++}
++
+ void LowLatency2QueueStrategy::notify_out_of_band() {
+     this->is_out_of_band.store(true, std::memory_order_relaxed);
+ }
+diff --git a/src/strategies/low_latency2/queue_strategy.hh b/src/strategies/low_latency2/queue_strategy.hh
+index bb16eb9..d34decd 100644
+--- a/src/strategies/low_latency2/queue_strategy.hh
++++ b/src/strategies/low_latency2/queue_strategy.hh
+@@ -45,6 +45,11 @@ class LowLatency2QueueStrategy final : public QueueStrategy {
+ 
+   public:
+     void notify_out_of_band();
++
++    // Hands frame-generation submissions to the device's FramegenPacer.
++    void notify_out_of_band_submit(
++        const std::uint64_t present_id,
++        const std::shared_ptr<TimestampPool::Handle>& handle);
+ };
+ 
+ } // namespace low_latency
+diff --git a/src/strategies/low_latency2/swapchain_monitor.cc b/src/strategies/low_latency2/swapchain_monitor.cc
+index 4d47d8d..738b357 100644
+--- a/src/strategies/low_latency2/swapchain_monitor.cc
++++ b/src/strategies/low_latency2/swapchain_monitor.cc
+@@ -1,12 +1,15 @@
+ #include "swapchain_monitor.hh"
+ #include "device_context.hh"
++#include "instance_context.hh"
++#include "layer_context.hh"
+ 
+ #include <functional>
+ 
+ namespace low_latency {
+ 
+-SwapchainMonitor::SwapchainMonitor(const DeviceContext& device)
+-    : device(device), delay_controller(device.instance.is_simulation_decoupled),
++SwapchainMonitor::SwapchainMonitor(const DeviceContext& device,
++                                   FramegenPacer& framegen_pacer)
++    : device(device), framegen_pacer(framegen_pacer), delay_controller(device.instance.is_simulation_decoupled),
+       monitor_worker(std::bind_front(&SwapchainMonitor::do_monitor, this)) {}
+ 
+ SwapchainMonitor::~SwapchainMonitor() {}
+@@ -54,6 +57,10 @@ void SwapchainMonitor::do_monitor(const std::stop_token stoken) {
+             }
+         }
+ 
++        if (this->device.instance.layer.should_pace_framegen) {
++            this->framegen_pacer.hold(pending_signal.sleep_called);
++        }
++
+         // Don't need to worry about locking for delay_controller as it's only
+         // accessed here.
+         this->delay_controller.delay(delay);
+@@ -76,6 +83,7 @@ void SwapchainMonitor::notify_semaphore(
+     this->pending_signals.emplace_back(PendingSignal{
+         .semaphore_signal = semaphore_signal,
+         .submission_spans = std::move(this->pending_submission_spans),
++        .sleep_called = DeviceClock::now(),
+     });
+     this->pending_submission_spans.clear();
+ 
+diff --git a/src/strategies/low_latency2/swapchain_monitor.hh b/src/strategies/low_latency2/swapchain_monitor.hh
+index f964f49..76a110a 100644
+--- a/src/strategies/low_latency2/swapchain_monitor.hh
++++ b/src/strategies/low_latency2/swapchain_monitor.hh
+@@ -3,6 +3,7 @@
+ #define SWAPCHAIN_MONITOR_HH_
+ 
+ #include "delay_controller.hh"
++#include "framegen_pacer.hh"
+ #include "semaphore_signal.hh"
+ #include "submission_span.hh"
+ 
+@@ -25,10 +26,12 @@ class SwapchainMonitor final {
+     struct PendingSignal final {
+         SemaphoreSignal semaphore_signal;
+         std::vector<std::unique_ptr<SubmissionSpan>> submission_spans{};
++        DeviceClock::time_point sleep_called{};
+     };
+     std::deque<PendingSignal> pending_signals{};
+ 
+     const DeviceContext& device;
++    FramegenPacer& framegen_pacer;
+ 
+     DelayController delay_controller;
+ 
+@@ -42,7 +45,8 @@ class SwapchainMonitor final {
+     void do_monitor(const std::stop_token stoken);
+ 
+   public:
+-    explicit SwapchainMonitor(const DeviceContext& device);
++    explicit SwapchainMonitor(const DeviceContext& device,
++                              FramegenPacer& framegen_pacer);
+     SwapchainMonitor(const SwapchainMonitor&) = delete;
+     SwapchainMonitor(SwapchainMonitor&&) = delete;
+     SwapchainMonitor& operator=(const SwapchainMonitor&) = delete;
+diff --git a/src/timestamp_pool.cc b/src/timestamp_pool.cc
+index ba7a6e1..7061086 100644
+--- a/src/timestamp_pool.cc
++++ b/src/timestamp_pool.cc
+@@ -250,6 +250,16 @@ bool TimestampPool::Handle::has_end() const {
+     return this->has_time_impl(1).has_value();
+ }
+ 
++std::optional<DeviceClock::time_point> TimestampPool::Handle::try_end() const {
++    const auto ticks = this->has_time_impl(1);
++    if (!ticks) {
++        return std::nullopt;
++    }
++    const auto& context = this->timestamp_pool.queue_context.device;
++    assert(context.clock);
++    return context.clock->ticks_to_time(*ticks);
++}
++
+ TimestampPool::~TimestampPool() {}
+ 
+ } // namespace low_latency
+\ No newline at end of file
+diff --git a/src/timestamp_pool.hh b/src/timestamp_pool.hh
+index 4e5f568..06f9a67 100644
+--- a/src/timestamp_pool.hh
++++ b/src/timestamp_pool.hh
+@@ -149,6 +149,9 @@ class TimestampPool final {
+         // Checks if the time is available - doesn't block.
+         bool has_start() const;
+         bool has_end() const;
++
++        // The end time if available - doesn't block.
++        std::optional<DeviceClock::time_point> try_end() const;
+     };
+ 
+   private:

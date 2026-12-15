@@ -824,19 +824,19 @@
     "low-latency-layer-git": {
       "flake": false,
       "locked": {
-        "lastModified": 1781781686,
-        "narHash": "sha256-bhrgpTiyxil3mlzgWWf0r7LUasHzXIUctoaEQvCKWXE=",
+        "lastModified": 1796654887,
+        "narHash": "sha256-EJ4BPZi1xkgmu0gpWot6iPJvi+G5lFJG5UM0yNXe6pc=",
         "ref": "refs/heads/main",
-        "rev": "3138b14ebd059cd540444771dd184fbf7ead2a12",
-        "revCount": 160,
+        "rev": "888937970cd17d501a608a097b728777127ae16c",
+        "revCount": 162,
         "submodules": true,
         "type": "git",
-        "url": "https://github.com/Korthos-Software/low_latency_layer"
+        "url": "https://github.com/oynqr/low_latency_layer"
       },
       "original": {
         "submodules": true,
         "type": "git",
-        "url": "https://github.com/Korthos-Software/low_latency_layer"
+        "url": "https://github.com/oynqr/low_latency_layer"
       }
     },
     "mangowm": {

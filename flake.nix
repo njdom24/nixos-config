@@ -88,7 +88,8 @@
     };
 
     low-latency-layer-git = {
-      url = "git+https://github.com/Korthos-Software/low_latency_layer?submodules=1";
+      #url = "git+https://github.com/Korthos-Software/low_latency_layer?submodules=1";
+      url = "git+https://github.com/oynqr/low_latency_layer?submodules=1";
       flake = false;
     };
 

@@ -154,7 +154,6 @@
   	  winetricks
   	  libstrangle # Better for some games with launchers, where MangoHud can crash
   	  latencyflex
-      low-latency-layer
   	];
 
     variables = {
