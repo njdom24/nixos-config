@@ -1,0 +1,14 @@
+--- a/src/protocols/PresentationTime.cpp	2026-12-19 15:46:29.314412889 -0500
++++ b/src/protocols/PresentationTime.cpp	2026-12-19 15:46:29.324312602 -0500
+@@ -188,7 +188,10 @@
+ 
+ void CPresentationProtocol::tagQueued(PHLMONITOR monitor, uint64_t commitID, bool tearing, bool vrr) {
+     for (const auto& data : m_queue) {
+-        if (!data->m_surface || data->m_monitor != monitor || !data->m_commitID.has_value())
++        // Only tag data that hasn't been assigned to a commit yet. Already-tagged data belongs
++        // to an in-flight commit and must keep its ID; untagged data would otherwise never get
++        // its tearing/VRR state, so v1 clients would receive a non-zero refresh under VRR.
++        if (!data->m_surface || data->m_monitor != monitor || data->m_commitID.has_value())
+             continue;
+ 
+         data->setCommitInfo(commitID, tearing, vrr);

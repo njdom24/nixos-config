@@ -11,10 +11,9 @@
     enable = true;
     configType = "lua";
     systemd.enable = true;
-    # Tempotary config when using overlayed patched Hyprland alongside flake
-    package = null;
-    #package = inputs.hyprland.packages.${pkgs.stdenv.hostPlatform.system}.hyprland;
-    #portalPackage = inputs.hyprland.packages.${pkgs.stdenv.hostPlatform.system}.xdg-desktop-portal-hyprland;
+    # Flake Hyprland + local patches, via the `modifications` overlay
+    package = pkgs.hyprland;
+    portalPackage = pkgs.xdg-desktop-portal-hyprland;
     #importantPrefixes = [ "output" ];
     settings = {};
 
