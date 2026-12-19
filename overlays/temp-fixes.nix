@@ -9,4 +9,12 @@ final: prev: let
   #};
 in {
   #handbrake = handbrakeNixpkgs.handbrake;
+
+  # nixpkgs backports circular scroll support onto the sway 1.12 release, but sway-git
+  # already has it, so the patch fails to apply. Drop once nixpkgs removes it.
+  sway-unwrapped = prev.sway-unwrapped.overrideAttrs (old: {
+    patches = builtins.filter
+      (p: !(prev.lib.hasInfix "handle-libinput-config-scroll-circular" (toString p)))
+      (old.patches or []);
+  });
 }
