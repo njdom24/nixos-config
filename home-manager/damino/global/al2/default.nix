@@ -66,11 +66,11 @@ in
     packages = [ low-latency-layer ];
     sessionVariables = {
        #LOW_LATENCY_LAYER_REFLEX = "1";
-       #LOW_LATENCY_LAYER_FRAMEGEN_PACING = "1"; # Reflex only; paces simulation against frame generation
+       LOW_LATENCY_LAYER_FRAMEGEN_PACING = "1"; # Reflex only; paces simulation against frame generation
        # PROTON_FORCE_NVAPI = "1"; # Needed for Reflex 2 on non-NVIDIA hardware, but breaks OptiScaler's FakeNVAPI (Needed for FG)
        # LOW_LATENCY_SPOOF_NVIDIA = "1";
        #DISABLE_LOW_LATENCY_LAYER = "1";
-       # LOW_LATENCY_LAYER = "1";
+       LOW_LATENCY_LAYER = "1";
        #ENABLE_LAYER_MESA_ANTI_LAG_ASTY = "1";
     };
 
