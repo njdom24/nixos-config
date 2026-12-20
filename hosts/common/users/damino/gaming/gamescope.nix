@@ -1218,13 +1218,12 @@ let
     if [[ "$XDG_CURRENT_DESKTOP" = "KDE" ]]; then
       ${pkgs.kdePackages.libkscreen}/bin/kscreen-doctor output.HDMI-A-1.enable output.DP-1.disable output.DP-2.disable
     elif [[ "$XDG_CURRENT_DESKTOP" = "Hyprland" ]]; then
-      hyprctl eval "hl.monitor({ output = \"$OUTPUT\", disabled = false })"
+      # Set vrr in the same call that enables the output: Hyprland's monitor rule
+      # comparison ignores vrr, so a later vrr-only hl.monitor() is a no-op.
+      hyprctl eval "hl.monitor({ output = \"$OUTPUT\", disabled = false, mode = \"''${WIDTH}x''${HEIGHT}@''${REFRESH}\", scale = 1.5, vrr = 1, bitdepth = 10, cm = \"hdr\" })"
       hyprctl monitors -j | ${pkgs.jq}/bin/jq -r '.[].name' | while read -r m; do
         [[ "$m" != "$OUTPUT" ]] && hyprctl eval "hl.monitor({ output = \"$m\", disabled = true })"
       done
-      # "''$()"
-      hyprctl eval "hl.monitor({ output = \"$OUTPUT\", mode = \"''${WIDTH}x''${HEIGHT}@''${REFRESH}\", scale = 1.5, vrr = 1, bitdepth = 10 })"
-      # "''$()"
 
       (sleep 2 && [ "$gsr_status" = "active" ] && systemctl --user restart gpu-screen-recorder.service) &
     elif [[ "$XDG_CURRENT_DESKTOP" = "sway" ]]; then
