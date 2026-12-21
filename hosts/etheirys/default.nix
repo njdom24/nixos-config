@@ -223,6 +223,10 @@ in
   	docker.enable = true;
   };
 
+  # nixpkgs libvirtd always puts cloud-hypervisor in virtchd's PATH; 53.1 is
+  # marked insecure (GHSA-v7p5-939x-236r) and I only use QEMU guests
+  systemd.services.virtchd.path = lib.mkForce [ ];
+
   # List packages installed in system profile. To search, run:
   # $ nix search wget
   environment.systemPackages = with pkgs; [
