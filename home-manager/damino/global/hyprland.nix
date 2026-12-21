@@ -381,6 +381,7 @@
       
       hl.layer_rule({ name = "sel-no-anim",      match = { namespace = "selection" },                   no_anim = true })
       hl.layer_rule({ name = "gsr-ui-no-anim",   match = { namespace = "gsr-ui" },                      no_anim = true })
+      hl.layer_rule({ name = "noctalia-panels",  match = { namespace = "^noctalia-(attached-)?panel" }, no_anim = true })
       hl.layer_rule({ name = "swaync-notif-blur",match = { namespace = "swaync-notification-window" },  blur = true, ignore_alpha = 0.5 })
       hl.layer_rule({ name = "swaync-cc-blur",   match = { namespace = "swaync-control-center" },       blur = true, ignore_alpha = 0.5 })
       hl.layer_rule({ name = "rofi-blur",        match = { namespace = "rofi" },                        blur = true, ignore_alpha = 0.5 })
