@@ -117,6 +117,27 @@
   # Soemtimes would start too early and enter a bad state
   systemd.services.ananicy-cpp.after = lib.mkAfter [ "multi-user.target" ];
 
+  # Valve's dmem cgroup booster: enables the dmem controller down the cgroup tree
+  # and sets dmem.low to full VRAM capacity on the paths leading to app.slice, so
+  # foreground games keep their VRAM under pressure. The system instance covers
+  # root-owned cgroups (incl. user@<uid>.service), the user one handles app.slice
+  systemd.services.dmemcg-booster = {
+    description = "Enable and control dmem cgroup limits for boosting foreground games, system-level";
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig = {
+      ExecStart = "${lib.getExe pkgs.dmemcg-booster} --use-system-bus";
+      Restart = "on-failure";
+    };
+  };
+  systemd.user.services.dmemcg-booster = {
+    description = "Enable and control dmem cgroup limits for boosting foreground games, user-level";
+    wantedBy = [ "graphical-session-pre.target" ];
+    serviceConfig = {
+      ExecStart = lib.getExe pkgs.dmemcg-booster;
+      Restart = "on-failure";
+    };
+  };
+
   # Start mango as SCHED_RR. Reset-on-fork reverts spawned clients to
   # SCHED_OTHER, and setpriv drops the wrapper's ambient CAP_SYS_NICE
   # before exec so neither mango nor its children keep it

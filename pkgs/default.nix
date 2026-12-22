@@ -3,6 +3,7 @@
 { pkgs, inputs, ...}: {
   wlr-hdr-calibrator = inputs.wlr-hdr-calibrator.packages.${pkgs.stdenv.hostPlatform.system}.default;
   latencyflex = pkgs.callPackage ./latencyflex.nix {};
+  dmemcg-booster = pkgs.callPackage ./dmemcg-booster.nix {};
   plasma-toggle-hdr = pkgs.writeShellScriptBin "plasma-toggle-hdr" ''
     #!/usr/bin/env bash
 
