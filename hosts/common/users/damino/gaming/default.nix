@@ -132,6 +132,21 @@
     ''}/bin/mango";
   };
 
+  # Same for Hyprland. start-hyprland execvp()s a bare "Hyprland" via PATH,
+  # so this wrapper in /run/wrappers/bin is picked up by the stock session
+  # and the watchdog stays SCHED_OTHER
+  security.wrappers.Hyprland = {
+    owner = "root";
+    group = "root";
+    capabilities = "cap_sys_nice+p";
+    source = "${pkgs.runCommand "hyprland-rr" { nativeBuildInputs = [ pkgs.makeBinaryWrapper ]; } ''
+      makeBinaryWrapper ${pkgs.util-linux}/bin/chrt $out/bin/Hyprland \
+        --add-flags "--rr --reset-on-fork 1" \
+        --add-flags "${pkgs.util-linux}/bin/setpriv --inh-caps=-all --ambient-caps=-all --" \
+        --add-flags "${config.programs.hyprland.package}/bin/Hyprland"
+    ''}/bin/Hyprland";
+  };
+
   environment = {
   	systemPackages = with pkgs; [
   	  moonlight-qt
