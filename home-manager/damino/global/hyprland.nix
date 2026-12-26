@@ -86,15 +86,11 @@
         mkdir -p "$SCREENSHOT_DIR"
         timestamp=$(date +%s)
         tmpfile="$SCREENSHOT_DIR/$timestamp.png"
-        scanout=$(${pkgs.hyprland}/bin/hyprctl getoption render:direct_scanout -j | ${pkgs.jq}/bin/jq -r '.int')
 
         cleanup() {
           rm -f "$tmpfile"
-          hyprctl keyword "render:direct_scanout" "$scanout"
         }
         trap cleanup EXIT
-
-        hyprctl keyword "render:direct_scanout" "0"
 
         # Clear out old screenshot
         rm -f "$SCREENSHOT_DIR/"*
@@ -304,7 +300,7 @@
               cm_sdr_eotf           = "gamma22force",
               non_shader_cm_interop = 1,
               ctm_animation         = 0,
-              direct_scanout        = 2,
+              direct_scanout        = 1,
               non_shader_cm         = 1,
               send_content_type     = false,
           },
