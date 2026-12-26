@@ -1,0 +1,17 @@
+--- a/src/input/InputManager.cpp	2026-12-26 15:24:35.634066794 -0500
++++ b/src/input/InputManager.cpp	2026-12-26 15:24:35.656050628 -0500
+@@ -345,8 +345,13 @@
+         !SKIP_CURSOR_FRAME_SCHEDULE)
+         CURSOR_MONITOR->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_CURSOR_MOVE);
+ 
+-    if (!pointerOnly && m_pointerConstraints.apply(time, mouseCoords))
++    if (!pointerOnly && m_pointerConstraints.apply(time, mouseCoords)) {
++        // A constraint can activate while the cursor is in the border grab area
++        // (which hit-tests as the window). The early return skips the border icon
++        // update below, leaving the override set and app set_cursor requests ignored.
++        clearBorderIcon();
+         return;
++    }
+ 
+     if (!pointerOnly && PMONITOR != Desktop::focusState()->monitor() && (*PMOUSEFOCUSMON || refocus) && m_forcedFocus.expired())
+         Desktop::focusState()->rawMonitorFocus(PMONITOR);

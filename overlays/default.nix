@@ -114,6 +114,7 @@ in {
       existing = old.patches or [];
       newPatches = [
         ../patches/hyprland-presentation-vrr-tag.patch
+        ../patches/hyprland-constraint-border-cursor.patch
       ];
     in {
       patches = existing ++ builtins.concatMap (addIfMissing existing) newPatches;
