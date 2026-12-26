@@ -456,6 +456,16 @@ in
                 echo "No connected displays found."
               fi
   	        '';
+  	        sunshineLogin = pkgs.writeShellScript "sunshine-sddm" ''
+  	          ${pkgs.coreutils}/bin/sleep 5
+  	          sunshine ${sunshineCfg} > /tmp/sunshine_login 2>&1 &
+  	          pid=$!
+  	        
+  	          # Blocks until the greeter's sway exits
+  	          ${pkgs.sway}/bin/swaymsg -t subscribe '["shutdown"]' > /dev/null 2>&1
+  	        
+  	          kill -9 "$pid"
+  	        '';
             swayCfg = pkgs.writeText "sway.conf" ''
               xwayland disable
               output "*" {
@@ -471,7 +481,8 @@ in
               #exec ${pkgs.bash}/bin/bash -c "${pkgs.procps}/bin/kill `${pkgs.procps}/bin/pgrep sunshine`"
 
               # Note: ${pkgs.sunshine}/bin/sunshine is NOT the wrapper, which lacks capSysAdmin
-              exec ${pkgs.bash}/bin/bash -c "sleep 5 && sunshine ${sunshineCfg} > /tmp/sunshine_login"
+              #exec ${pkgs.bash}/bin/bash -c "sleep 5 && sunshine ${sunshineCfg} > /tmp/sunshine_login"
+              exec ${sunshineLogin}
             '';
           in
           #"/usr/bin/env WLR_BACKENDS=drm,headless,libinput WLR_RENDERER=vulkan ${pkgs.sway}/bin/sway -c ${swayCfg} --unsupported-gpu";

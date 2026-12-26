@@ -17,6 +17,7 @@
       openFirewall = true;
       settings = {
         key_rightalt_to_key_win = "enabled";
+        system_tray = "disabled";
         back_button_timeout = 2000;
         capture = "kms"; # Sway 1.11 has broken wlr capture over Vulkan
         encoder = "vulkan";
