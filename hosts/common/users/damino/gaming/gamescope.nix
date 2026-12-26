@@ -95,19 +95,21 @@ let
       fmt=$(echo "$mon_json" | ${pkgs.jq}/bin/jq -r '.currentFormat')
       bitdepth=$(get_bitdepth_from_format "$fmt")
       scanout=$(LD_LIBRARY_PATH="" hyprctl getoption render:direct_scanout -j | jq -r '.int')
-      animations=$(LD_LIBRARY_PATH="" hyprctl getoption animations:enabled -j | jq -r '.int')
+      animations=$(LD_LIBRARY_PATH="" hyprctl getoption animations:enabled -j | ${pkgs.jq}/bin/jq -r 'if has("bool") then (if .bool then 1 else 0 end) else .int end')
       LD_LIBRARY_PATH="" hyprctl keyword "render:direct_scanout" "0"
       sleep 1
       if [[ "$vrr_mode" = "1" ]]; then
         vrr_mode=2
       fi
-      LD_LIBRARY_PATH="" hyprctl eval "hl.config({ animations = { enabled = false } })"
-      LD_LIBRARY_PATH="" hyprctl eval "hl.monitor({ output = \"$monitor\", vrr = $vrr_mode })"
+      # CMonitorRule::compare() ignores vrr, so nudge a soft prop
+      # (sdrsaturation) alongside it to force a soft re-apply (no modeset)
+      sat=$(echo "$mon_json" | ${pkgs.jq}/bin/jq -r '.sdrSaturation // 1')
+      sat_nudge=$(${pkgs.gawk}/bin/awk -v s="$sat" 'BEGIN { printf "%.4f", (s > 0.5 ? s - 0.001 : s + 0.001) }')
       LD_LIBRARY_PATH="" hyprctl eval "hl.config({ misc = { vrr = 2 } })"
-      LD_LIBRARY_PATH="" hyprctl eval "hl.dispatch(hl.dsp.window.fullscreen())"
-      LD_LIBRARY_PATH="" hyprctl eval "hl.dispatch(hl.dsp.window.fullscreen())"
-      sleep 1
-      LD_LIBRARY_PATH="" hyprctl eval "hl.config({ animations = { enabled = $([ "$animations" = "1" ] && echo true || echo false) } })"
+      LD_LIBRARY_PATH="" hyprctl eval "hl.monitor({ output = \"$monitor\", vrr = $vrr_mode, sdrsaturation = $sat_nudge })"
+      # Fullscreen toggles force frames (rule re-apply runs on render) and re-run ensureVRR
+      sleep 0.2
+      LD_LIBRARY_PATH="" hyprctl eval "hl.monitor({ output = \"$monitor\", sdrsaturation = $sat })"
       LD_LIBRARY_PATH="" hyprctl eval "hl.config({ render = { direct_scanout = $scanout } })"
     elif [[ "$XDG_CURRENT_DESKTOP" = "sway" ]]; then
       focused_display=$(swaymsg -t get_outputs | ${pkgs.jq}/bin/jq -r '.[] | select(.focused==true) | .name')
