@@ -1193,19 +1193,21 @@ let
     HEIGHT=2160
     REFRESH=120
     SINK="alsa_output.pci-0000_03_00.1.pro-output-9"
+    VRR=1
 
     usage() {
-      echo "Usage: $0 [-W WIDTH] [-H HEIGHT] [-r REFRESH] [-O OUTPUT]" >&2
+      echo "Usage: $0 [-W WIDTH] [-H HEIGHT] [-r REFRESH] [-O OUTPUT] [-A SINK] [-n (no VRR)]" >&2
       exit 1
     }
 
-    while getopts ":W:H:r:O:A:" opt; do
+    while getopts ":W:H:r:O:A:n" opt; do
       case "$opt" in
         W) WIDTH="$OPTARG" ;;
         H) HEIGHT="$OPTARG" ;;
         r) REFRESH="$OPTARG" ;;
         O) OUTPUT="$OPTARG" ;;
         A) SINK="$OPTARG" ;;
+        n) VRR=0 ;;
         \?) echo "Invalid option: -$OPTARG" >&2; usage ;;
         :)  echo "Option -$OPTARG requires an argument." >&2; usage ;;
       esac
@@ -1219,10 +1221,14 @@ let
     ${pkgs.pulseaudio}/bin/pactl set-default-sink "$SINK" # TV speakers
     if [[ "$XDG_CURRENT_DESKTOP" = "KDE" ]]; then
       ${pkgs.kdePackages.libkscreen}/bin/kscreen-doctor output.HDMI-A-1.enable output.DP-1.disable output.DP-2.disable
+      if [[ "$VRR" = "0" ]]; then
+        kde_vrr_policy=$(${pkgs.kdePackages.libkscreen}/bin/kscreen-doctor -j | ${pkgs.jq}/bin/jq -r '.outputs[] | select(.name=="HDMI-A-1") | .vrrPolicy')
+        ${pkgs.kdePackages.libkscreen}/bin/kscreen-doctor output.HDMI-A-1.vrrpolicy.never
+      fi
     elif [[ "$XDG_CURRENT_DESKTOP" = "Hyprland" ]]; then
       # Set vrr in the same call that enables the output: Hyprland's monitor rule
       # comparison ignores vrr, so a later vrr-only hl.monitor() is a no-op.
-      hyprctl eval "hl.monitor({ output = \"$OUTPUT\", disabled = false, mode = \"''${WIDTH}x''${HEIGHT}@''${REFRESH}\", scale = 1.5, vrr = 1, bitdepth = 10, cm = \"hdr\" })"
+      hyprctl eval "hl.monitor({ output = \"$OUTPUT\", disabled = false, mode = \"''${WIDTH}x''${HEIGHT}@''${REFRESH}\", scale = 1.5, vrr = $VRR, bitdepth = 10, cm = \"hdr\" })"
       hyprctl monitors -j | ${pkgs.jq}/bin/jq -r '.[].name' | while read -r m; do
         [[ "$m" != "$OUTPUT" ]] && hyprctl eval "hl.monitor({ output = \"$m\", disabled = true })"
       done
@@ -1230,7 +1236,9 @@ let
       (sleep 2 && [ "$gsr_status" = "active" ] && systemctl --user restart gpu-screen-recorder.service) &
     elif [[ "$XDG_CURRENT_DESKTOP" = "sway" ]]; then
       # Gamescope won't allow HDR when launching games, unless already in HDR
-      swaymsg output "$OUTPUT" enable mode "$WIDTH"x"$HEIGHT"@"$REFRESH"Hz pos 0 0 render_bit_depth 10 hdr on adaptive_sync on
+      # Lock keeps the sway VRR fullscreen script from re-enabling adaptive sync
+      [[ "$VRR" = "0" ]] && touch "$XDG_RUNTIME_DIR"/sway_vrr_lock
+      swaymsg output "$OUTPUT" enable mode "$WIDTH"x"$HEIGHT"@"$REFRESH"Hz pos 0 0 render_bit_depth 10 hdr on adaptive_sync $([ "$VRR" = "1" ] && echo on || echo off)
       swaymsg -t get_outputs | ${pkgs.jq}/bin/jq -r --arg output "$OUTPUT" '.[] | select(.name | test($output) | not).name' | ${pkgs.findutils}/bin/xargs -r -I{} swaymsg output {} disable
       (sleep 2 && [ "$gsr_status" = "active" ] && systemctl --user restart gpu-screen-recorder.service) &
     elif [[ "$XDG_CURRENT_DESKTOP" = "jay" ]]; then
@@ -1256,7 +1264,7 @@ let
       ${pkgs.jay}/bin/jay randr output "$OUTPUT" format set xrgb2101010
       ${pkgs.jay}/bin/jay randr output "$OUTPUT" enable
       ${pkgs.jay}/bin/jay randr output "$OUTPUT" non-desktop false
-      ${pkgs.jay}/bin/jay randr output "$OUTPUT" vrr set-mode variant1
+      ${pkgs.jay}/bin/jay randr output "$OUTPUT" vrr set-mode $([ "$VRR" = "1" ] && echo variant1 || echo never)
       ${pkgs.jay}/bin/jay randr output "$OUTPUT" mode $WIDTH $HEIGHT $REFRESH
       jay-toggle-hdr on
 
@@ -1306,6 +1314,11 @@ let
         [ "$out" = "$OUTPUT" ] && continue
         ${pkgs.wlr-randr}/bin/wlr-randr --output "$out" --off
       done
+      if [[ "$VRR" = "0" ]]; then
+        # Lock keeps mango-fullscreen-vrr from re-enabling adaptive sync
+        touch "$XDG_RUNTIME_DIR"/mango_vrr_lock
+        ${pkgs.wlr-randr}/bin/wlr-randr --output "$OUTPUT" --adaptive-sync disabled
+      fi
       sleep 0.5
       mmsg dispatch togglehdr,on,"$OUTPUT"
     fi
@@ -1332,11 +1345,18 @@ let
 
     if [[ "$XDG_CURRENT_DESKTOP" = "KDE" ]]; then
       ${pkgs.kdePackages.libkscreen}/bin/kscreen-doctor output.DP-1.enable output.DP-2.enable output.DP-1.position.0,0 output.DP-1.primary output.DP-2.position.2560,180 output.HDMI-A-1.disable # Restore monitor setup
+      if [[ -n "''${kde_vrr_policy:-}" ]]; then
+        case "$kde_vrr_policy" in
+          0) kde_vrr_policy=never ;; 1) kde_vrr_policy=always ;; 2) kde_vrr_policy=automatic ;;
+        esac
+        ${pkgs.kdePackages.libkscreen}/bin/kscreen-doctor output.HDMI-A-1.vrrpolicy."$kde_vrr_policy"
+      fi
     elif [[ "$XDG_CURRENT_DESKTOP" = "Hyprland" ]]; then
       #mv ~/.config/hypr/displays.conf.gsc ~/.config/hypr/displays.conf
       hyprctl reload
       (sleep 2 && [ "$gsr_status" = "active" ] && systemctl --user restart gpu-screen-recorder.service) &
     elif [[ "$XDG_CURRENT_DESKTOP" = "sway" ]]; then
+      rm -f "$XDG_RUNTIME_DIR"/sway_vrr_lock
       (${pkgs.coreutils}/bin/timeout 5 kanshi) &
       swaymsg reload # Contains exec_always kanshi
       (sleep 2 && [ "$gsr_status" = "active" ] && systemctl --user restart gpu-screen-recorder.service) &
@@ -1354,6 +1374,7 @@ let
         ${pkgs.jay}/bin/jay randr output "$OUTPUT" disable
       fi
     elif [[ "$XDG_CURRENT_DESKTOP" = "mango" ]]; then
+      rm -f "$XDG_RUNTIME_DIR"/mango_vrr_lock
       mv ~/.config/mango/monitors.conf.bak ~/.config/mango/monitors.conf
       ${pkgs.mango}/bin/mmsg dispatch reload_config
       (sleep 1 && ${pkgs.coreutils}/bin/timeout 2 kanshi) &
