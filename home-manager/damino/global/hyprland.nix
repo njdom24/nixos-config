@@ -29,16 +29,36 @@
 
           ${pkgs.systemd}/bin/systemctl --user set-environment REMOTE_ENABLED=1
 
-          sleep 1
-          # Enable headless display if remote
-          hyprctl eval "hl.monitor({ output = \"DP-3\", disabled = false })"
-          sleep 1
-          hyprctl eval "hl.monitor({ output = \"DP-1\", disabled = true })"
-          hyprctl eval "hl.monitor({ output = \"DP-2\", disabled = true })"
-          hyprctl eval "hl.monitor({ output = \"HDMI-A-1\", disabled = true })"
+          # kms capture needs a real (dummy) connector, anything else gets a headless output
+          conf="$(${pkgs.systemd}/bin/systemctl --user show sunshine.service -p ExecStart --value \
+                   | ${pkgs.gnugrep}/bin/grep -o 'argv\[\]=[^;]*' \
+                   | ${pkgs.gnused}/bin/sed 's/argv\[\]=//' \
+                   | ${pkgs.gawk}/bin/awk '{print $NF}')"
+          capture=""
+          if [[ -f "$conf" ]]; then
+            capture="$(${pkgs.gawk}/bin/awk -F= '$1=="capture"{print $2}' "$conf" 2>/dev/null || true)"
+          fi
 
-          sleep 1 && ${pkgs.hyprland}/bin/hyprctl reload
-          sleep 3 && ${pkgs.systemd}/bin/systemctl --user restart sunshine
+          sleep 1
+          if [[ "$capture" = "kms" ]]; then
+            streaming="DP-3"
+            hyprctl eval "hl.monitor({ output = \"$streaming\", disabled = false })"
+          else
+            streaming="HEADLESS-REMOTE"
+            # Rule first, so the new output doesn't pick up the catch-all mirror rule
+            hyprctl eval "hl.monitor({ output = \"$streaming\", mode = \"1920x1080@60\", position = \"0x0\", scale = 1, bitdepth = 10 })"
+            if ! hyprctl monitors all -j | ${pkgs.jq}/bin/jq -e --arg n "$streaming" '.[] | select(.name == $n)' > /dev/null; then
+              hyprctl output create headless "$streaming"
+            fi
+          fi
+
+          sleep 1
+          hyprctl monitors all -j | ${pkgs.jq}/bin/jq -r '.[].name' | while read -r m; do
+            [[ "$m" != "$streaming" ]] && hyprctl eval "hl.monitor({ output = \"$m\", disabled = true })"
+          done
+
+          # No reload here: it would drop these runtime monitor rules and restore displays.lua
+          sleep 4 && ${pkgs.systemd}/bin/systemctl --user restart sunshine
 
           exit 0          
         fi
@@ -48,37 +68,6 @@
         hyprctl eval "hl.dispatch(hl.dsp.exec_cmd(\"[workspace 1 silent] firefox\"))"
         hyprctl eval "hl.dispatch(hl.dsp.exec_cmd(\"[workspace 4 silent] steam\"))"
         hyprctl eval "hl.dispatch(hl.dsp.exec_cmd(\"[workspace 2 silent] discord\"))"
-      '';
-      # Bodge to work around gamescope cursor grab not working on games with launchers
-      gamescope-cursor-fix = pkgs.writeShellScript "gamescope-cursor-fix.sh" ''
-        SOCK="$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket2.sock"
-
-        ${pkgs.socat}/bin/socat -U - UNIX-CONNECT:"$SOCK" | while read -r line; do
-          case "$line" in
-
-            openwindow*)
-              IFS=',' read -r addr workspace class title <<< "''${line#openwindow>>}"
-
-              if [[ "$class" == "gamescope" || "$class" == "gamescope-wrapped" ]]; then
-                # Unfocus, refocus to fix stuck cursor
-                sleep 0.1
-
-                pre_fullscreen=$(hyprctl -j clients \
-                  | ${pkgs.jq}/bin/jq '.[] | select(.focusHistoryID == 0) | .fullscreen')
-
-                hyprctl eval "hl.dispatch(hl.dsp.focus({ last = true }))"
-                hyprctl eval "hl.dispatch(hl.dsp.focus({ last = true }))"
-
-                post_fullscreen=$(hyprctl -j clients \
-                  | ${pkgs.jq}/bin/jq '.[] | select(.focusHistoryID == 0) | .fullscreen')
-
-                if [[ "$pre_fullscreen" -gt 0 && "$post_fullscreen" -eq 0 ]]; then
-                  hyprctl eval "hl.dispatch(hl.dsp.window.fullscreen())"
-                fi
-              fi
-              ;;
-          esac
-        done
       '';
       screenshot = pkgs.writeShellScript "screenshot" ''
         mode="$1"
@@ -177,7 +166,6 @@
           hl.exec_cmd("systemctl --user restart xdg-desktop-portal")
           hl.exec_cmd("systemctl --user import-environment PATH")
           hl.exec_cmd("${set-displays}")
-          hl.exec_cmd("${gamescope-cursor-fix}")
           hl.exec_cmd("${pkgs.gnome-keyring}/bin/gnome-keyring-daemon --start --daemonize --components=pkcs11,secrets,ssh")
           hl.exec_cmd("${pkgs.wl-clip-persist}/bin/wl-clip-persist --clipboard regular --selection-size-limit 209715200 --reconnect-tries 1 --all-mime-type-regex '(?i)^(?!image/x-inkscape-svg).+'")
           hl.exec_cmd("nm-applet &")
@@ -206,7 +194,7 @@
           scale    = 1,
           mirror   = "DP-1",
       })
-      
+
       hl.workspace_rule({ workspace = "1", monitor = "DP-1" })
       hl.workspace_rule({ workspace = "2", monitor = "DP-2" })
       hl.workspace_rule({ workspace = "4", monitor = "DP-1" })

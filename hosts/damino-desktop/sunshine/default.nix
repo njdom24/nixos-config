@@ -218,11 +218,16 @@
                 export HYPRLAND_INSTANCE_SIGNATURE=$(${pkgs.hyprland}/bin/hyprctl -j instances | ${pkgs.jq}/bin/jq -r '.[0] | .instance')
               fi
 
-              # Configure display to match client
-              if [ "$SUNSHINE_CLIENT_FPS" -gt 120 ]; then
+              # Use the headless output set-displays.sh creates for non-kms capture, if present
+              if ${pkgs.hyprland}/bin/hyprctl monitors all -j | ${pkgs.jq}/bin/jq -e '.[] | select(.name == "HEADLESS-REMOTE")' > /dev/null; then
+                DUMMY="HEADLESS-REMOTE"
+              fi
+
+              # Configure display to match client (dummy plug tops out at 120)
+              if [[ "$DUMMY" != HEADLESS-* ]] && [ "$SUNSHINE_CLIENT_FPS" -gt 120 ]; then
                 SUNSHINE_CLIENT_FPS=120
               fi
-              
+
               ${pkgs.hyprland}/bin/hyprctl eval "hl.monitor({ output = \"$DUMMY\", disabled = false })"
               ${pkgs.hyprland}/bin/hyprctl monitors -j | ${pkgs.jq}/bin/jq -r '.[].name' | while read -r m; do
                 [[ "$m" != "$DUMMY" ]] && ${pkgs.hyprland}/bin/hyprctl eval "hl.monitor({ output = \"$m\", disabled = true })"
