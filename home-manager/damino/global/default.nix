@@ -166,33 +166,8 @@
         toggle_hud = "Shift_R+F12";
         toggle_logging = "Shift_L+Shift_R+F1+F2+F3+F4+F5+F6+F7+F8+F9"; # Unbind
         reload_cfg = "Shift_L+Shift_R+F1+F2+F3+F4+F5+F6+F7+F8+F9"; # Unbind
-        blacklist = ".gamescope-wrapped,gamescope,gamescope-wl,sway,.sway-wrapped,jay,mango,mpv";
+        blacklist = ".gamescope-wrapped,gamescope,gamescope-wl,sway,.sway-wrapped,jay,mango,mpv,moonlight,.moonlight-wrapped";
       };
-
-	  settingsPerApplication = {
-	  	"moonlight" = {
-	  	  no_display = true;
-	  	  vsync = 3;
-	  	  gl_vsync = 1;
-	  	  gpu_name = true;
-	  	  fps_limit = 120;
-	  	  fps_limit_method = "early"; # TODO: Overridden by gsc, but undesirable specifically for this
-	  	  toggle_hud = "Shift_R+F12";
-	  	  toggle_logging = "Shift_L+Shift_R+F1+F2+F3+F4+F5+F6+F7+F8+F9"; # Unbind
-	  	  reload_cfg = "Shift_L+Shift_R+F1+F2+F3+F4+F5+F6+F7+F8+F9"; # Unbind
-	  	};
-	  	".moonlight-wrapped" = {
-	  	  no_display = true;
-	  	  vsync = 3;
-	  	  gl_vsync = 1;
-	  	  gpu_name = true;
-	  	  fps_limit = 120;
-	  	  fps_limit_method = "early"; # TODO: Overridden by gsc, but undesirable specifically for this
-	  	  toggle_hud = "Shift_R+F12";
-	  	  toggle_logging = "Shift_L+Shift_R+F1+F2+F3+F4+F5+F6+F7+F8+F9"; # Unbind
-	  	  reload_cfg = "Shift_L+Shift_R+F1+F2+F3+F4+F5+F6+F7+F8+F9"; # Unbind
-	  	};
-	  };
 	};
 
 	mpv = {
