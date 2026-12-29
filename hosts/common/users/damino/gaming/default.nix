@@ -32,10 +32,15 @@
   	graphics = {
   	  enable32Bit = true; # Enables support for 32bit libs that steam uses
   	};
-  	# TODO: https://github.com/NixOS/nixpkgs/issues/357693
+
   	#xpadneo.enable = true; 
   	#xone.enable = true;
-  	#openrazer.enable = true;
+
+  	openrazer = {
+  	  enable = true;
+  	  users = [ "damino" ];
+  	};
+  	
   	bluetooth.settings.General.FastConnectable = true; # May help with gamepad disconnections
   };
 
