@@ -93,6 +93,16 @@
       flake = false;
     };
 
+    nativescaler-git = {
+      url = "github:optiscaler/NativeScaler";
+      flake = false;
+    };
+
+    fsr4-vk-git = {
+      url = "git+https://github.com/Astyyyyy/fsr4-vk?submodules=1";
+      flake = false;
+    };
+
     volt-src = {
       url = "github:pythonlover02/volt-gui";
       flake = false;

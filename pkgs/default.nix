@@ -4,6 +4,11 @@
   wlr-hdr-calibrator = inputs.wlr-hdr-calibrator.packages.${pkgs.stdenv.hostPlatform.system}.default;
   latencyflex = pkgs.callPackage ./latencyflex.nix {};
   dmemcg-booster = pkgs.callPackage ./dmemcg-booster.nix {};
+  fsr4-vk = pkgs.callPackage ./fsr4-vk.nix { src = inputs.fsr4-vk-git; };
+  nativescaler = pkgs.callPackage ./nativescaler.nix {
+    src = inputs.nativescaler-git;
+    fsr4-vk = pkgs.fsr4-vk;
+  };
   plasma-toggle-hdr = pkgs.writeShellScriptBin "plasma-toggle-hdr" ''
     #!/usr/bin/env bash
 

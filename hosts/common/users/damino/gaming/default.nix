@@ -195,6 +195,7 @@
   	  winetricks
   	  libstrangle # Better for some games with launchers, where MangoHud can crash
   	  latencyflex
+  	  nativescaler # NATIVESCALER=1 %command%, with FSR 4 from fsr4-vk
   	];
 
     variables = {

@@ -260,6 +260,24 @@
         "type": "github"
       }
     },
+    "fsr4-vk-git": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1793002253,
+        "narHash": "sha256-V9rwjTGt07bxGQz1wC0LLEOTdT/nF2xmTqUy5zblJVA=",
+        "ref": "refs/heads/main",
+        "rev": "b0125ea9798633750f83ebabbc00279bcb49d8dd",
+        "revCount": 7,
+        "submodules": true,
+        "type": "git",
+        "url": "https://github.com/Astyyyyy/fsr4-vk"
+      },
+      "original": {
+        "submodules": true,
+        "type": "git",
+        "url": "https://github.com/Astyyyyy/fsr4-vk"
+      }
+    },
     "gamescope-git": {
       "flake": false,
       "locked": {
@@ -898,6 +916,22 @@
         "url": "https://github.com/moonlight-stream/moonlight-qt"
       }
     },
+    "nativescaler-git": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798391422,
+        "narHash": "sha256-z7JSms4YyjuMNsXrw17JLLm6A8uY+44uyCwAWfW4j5A=",
+        "owner": "optiscaler",
+        "repo": "NativeScaler",
+        "rev": "92ea7f27e19129dcb6b82918b3bec80c5cea69be",
+        "type": "github"
+      },
+      "original": {
+        "owner": "optiscaler",
+        "repo": "NativeScaler",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1797460341,
@@ -1109,6 +1143,7 @@
     "root": {
       "inputs": {
         "chaotic": "chaotic",
+        "fsr4-vk-git": "fsr4-vk-git",
         "gamescope-git": "gamescope-git",
         "hardware": "hardware",
         "home-manager": "home-manager_2",
@@ -1122,6 +1157,7 @@
         "mangowm": "mangowm",
         "mesa-git": "mesa-git",
         "moonlight-qt-git": "moonlight-qt-git",
+        "nativescaler-git": "nativescaler-git",
         "nixpkgs": "nixpkgs_4",
         "nixpkgs-legacy": "nixpkgs-legacy",
         "nixpkgs-stable": "nixpkgs-stable",

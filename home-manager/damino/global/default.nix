@@ -30,6 +30,7 @@
     ./terminals.nix
     ./theming
     ./al2
+    ./nativescaler.nix
     ./noctalia.nix
   ];
 
